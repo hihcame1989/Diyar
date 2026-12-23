@@ -27,6 +27,17 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isOwnerAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email == 'hichame.moha88@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isOwnerAdminEmail()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -47,7 +58,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'email', 'fullName', 'phone', 'bio',
           'locationLabel', 'locationLat', 'locationLng',
-          'preferredTypes', 'onboardingCompleted', 'provider',
+          'preferredTypes', 'role', 'suspended',
+          'onboardingCompleted', 'provider',
           'createdAt', 'updatedAt'
         ])
         && data.uid == expectedUid
@@ -60,10 +72,21 @@ service cloud.firestore {
         && (!('locationLat' in data) || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90))
         && (!('locationLng' in data) || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180))
         && (!('preferredTypes' in data) || (data.preferredTypes is list && data.preferredTypes.size() <= 6 && (data.preferredTypes.size() == 0 || data.preferredTypes[0] is string)))
+        && (!('role' in data) || data.role in ['buyer', 'seller', 'agent'])
+        && (!('suspended' in data) || data.suspended is bool)
         && data.onboardingCompleted is bool
         && data.provider in ['email', 'google']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid == expectedUid
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.email, 3, 254)
+        && data.createdAt is timestamp;
     }
 
     function isValidFavorite(data, expectedPropId) {
@@ -203,27 +226,48 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // /users/{userId} — PII Isolated Strictly to Owner
+    // /admins/{adminUid} — RBAC Membership (Owner Bootstrap + Admin Managed)
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid)
+        && isValidAdminRecord(incoming(), adminUid)
+        && incoming().createdAt == request.time
+        && ((isOwner(adminUid) && isOwnerAdminEmail()) || isAdmin());
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin() && adminUid != request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — PII Isolated Strictly to Owner & Admin
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
+        && !('suspended' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
-        && isValidId(userId)
+      allow update: if isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'fullName', 'phone', 'bio', 'locationLabel', 'locationLat',
-          'locationLng', 'preferredTypes', 'onboardingCompleted', 'updatedAt'
-        ]);
-      allow delete: if isValidId(userId) && isOwner(userId);
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'bio', 'locationLabel', 'locationLat',
+            'locationLng', 'preferredTypes', 'onboardingCompleted', 'updatedAt'
+          ]))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'bio', 'locationLabel', 'locationLat',
+            'locationLng', 'preferredTypes', 'role', 'suspended',
+            'onboardingCompleted', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       match /favorites/{propertyId} {
         allow get: if isValidId(userId) && isValidId(propertyId) && isOwner(userId);
@@ -276,9 +320,9 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /listings/{listingId} {
       allow get: if isValidId(listingId) && (
-        existing().status == 'active' || (isSignedIn() && existing().ownerId == request.auth.uid)
+        existing().status == 'active' || (isSignedIn() && existing().ownerId == request.auth.uid) || isAdmin()
       );
-      allow list: if existing().status == 'active' || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow list: if existing().status == 'active' || (isSignedIn() && existing().ownerId == request.auth.uid) || isAdmin();
       allow create: if isSignedIn()
         && isValidId(listingId)
         && isValidListing(incoming())
@@ -288,7 +332,7 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && isValidId(listingId)
         && isValidListing(incoming())
-        && existing().ownerId == request.auth.uid
+        && (existing().ownerId == request.auth.uid || isAdmin())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -298,7 +342,7 @@ service cloud.firestore {
           'lat', 'lng', 'bedrooms', 'bathrooms', 'areaSqm',
           'status', 'serviceFee', 'amenities', 'images', 'updatedAt'
         ]);
-      allow delete: if isValidId(listingId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow delete: if isValidId(listingId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // -------------------------------------------------------------------------
@@ -321,15 +365,15 @@ service cloud.firestore {
         && incoming().propertyId == existing().propertyId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment']);
-      allow delete: if isValidId(reviewId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(reviewId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     // -------------------------------------------------------------------------
-    // /transactions/{transactionId} — User-Scoped, Terminal State Locked
+    // /transactions/{transactionId} — User-Scoped & Admin Readable, Immutable
     // -------------------------------------------------------------------------
     match /transactions/{transactionId} {
-      allow get: if isValidId(transactionId) && isSignedIn() && existing().userId == request.auth.uid;
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow get: if isValidId(transactionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn()
         && isValidId(transactionId)
         && isValidTransaction(incoming())
@@ -384,16 +428,21 @@ service cloud.firestore {
     // /supportTickets/{ticketId} — Owner Scoped
     // -------------------------------------------------------------------------
     match /supportTickets/{ticketId} {
-      allow get: if isValidId(ticketId) && isSignedIn() && existing().userId == request.auth.uid;
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn()
         && isValidId(ticketId)
         && isValidSupportTicket(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'open'
         && incoming().createdAt == request.time;
-      allow update: if false;
-      allow delete: if false;
+      allow update: if isValidId(ticketId)
+        && isAdmin()
+        && isValidSupportTicket(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(ticketId) && isAdmin();
     }
   }
 }

@@ -740,6 +740,13 @@ export const LandingPage: React.FC = () => {
               >
                 {t.register}
               </button>
+              <button
+                type="button"
+                onClick={() => setRoute('admin-login')}
+                className="hover:text-[var(--accent-text)] cursor-pointer transition-colors"
+              >
+                Admin
+              </button>
             </nav>
           </div>
 

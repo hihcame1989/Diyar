@@ -645,9 +645,19 @@ export const AuthOnboardingViews: React.FC = () => {
           <div className="w-full max-w-[440px] space-y-6">{children}</div>
         </div>
 
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-muted)] pt-2">
-          <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-          <span>{copy.secureNote}</span>
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)] pt-2">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+            <span>{copy.secureNote}</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setRoute('admin-login')}
+            className="font-semibold text-[var(--text-secondary)] hover:text-[var(--accent-text)] underline cursor-pointer"
+          >
+            Admin
+          </button>
         </div>
       </div>
     </div>

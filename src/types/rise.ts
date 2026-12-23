@@ -40,6 +40,8 @@ export type AppRoute =
   | 'register'
   | 'verify-otp'
   | 'profile-setup'
+  | 'admin-login'
+  | 'admin'
   | 'home'
   | 'search'
   | 'favorites'
@@ -49,6 +51,12 @@ export type AppRoute =
   | 'my-listings'
   | 'add-listing'
   | 'support';
+
+export interface AdminMember {
+  uid: string;
+  email: string;
+  createdAt: string;
+}
 
 export type PendingAction =
   | { type: 'select-plan'; planId: ListingPlanId; country?: string }
@@ -65,6 +73,7 @@ export interface UserProfile {
   phone: string;
   bio: string;
   role: 'buyer' | 'seller' | 'agent';
+  suspended?: boolean;
   locationLabel: string;
   locationLat: number;
   locationLng: number;

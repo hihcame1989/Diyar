@@ -70,6 +70,7 @@ import {
 const LOCAL_PREFS_KEY = 'rise_local_prefs_v2';
 const PENDING_ACTION_KEY = 'diyar_pending_action_v1';
 const ACTIVE_PLAN_KEY_PREFIX = 'diyar_active_plan_v1_';
+export const OWNER_ADMIN_EMAIL = 'hichame.moha88@gmail.com';
 
 function readStoredPendingAction(): PendingAction | null {
   try {
@@ -118,6 +119,7 @@ interface AuthActionResult {
 interface RiseContextValue {
   authReady: boolean;
   user: UserProfile | null;
+  isAdmin: boolean;
   hasSeenOnboarding: boolean;
   properties: Property[];
   agents: Agent[];
@@ -166,6 +168,8 @@ interface RiseContextValue {
   resendVerificationEmail: () => Promise<AuthActionResult>;
   refreshVerificationStatus: () => Promise<boolean>;
   signInGoogle: () => Promise<AuthActionResult>;
+  adminSignInEmail: (email: string, password: string) => Promise<AuthActionResult>;
+  adminSignInGoogle: () => Promise<AuthActionResult>;
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<AuthActionResult>;
@@ -206,6 +210,7 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const ensureProfileInFlightRef = useRef<Map<string, Promise<UserProfile>>>(new Map());
   const pendingRegisterNameRef = useRef<string | null>(null);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean>(() => {
@@ -340,7 +345,11 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
             avatarUrl: fbUser.photoURL || null,
             phone: String(d.phone || ''),
             bio: String(d.bio || ''),
-            role: 'buyer',
+            role:
+              d.role === 'seller' || d.role === 'agent' || d.role === 'buyer'
+                ? d.role
+                : 'buyer',
+            suspended: Boolean(d.suspended),
             locationLabel: String(d.locationLabel || 'Alger, Algérie'),
             locationLat: Number(d.locationLat ?? 36.7538),
             locationLng: Number(d.locationLng ?? 3.0588),
@@ -398,13 +407,51 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // Helper: verify if a Firebase user is an authorized Admin (and auto-claim owner record)
+  const checkAndSyncAdminStatus = async (fbUser: User): Promise<boolean> => {
+    const isOwnerEmail =
+      (fbUser.email || '').trim().toLowerCase() === OWNER_ADMIN_EMAIL &&
+      fbUser.emailVerified;
+    try {
+      const adminRef = doc(db, 'admins', fbUser.uid);
+      const adminSnap = await getDoc(adminRef);
+      if (adminSnap.exists()) {
+        setIsAdmin(true);
+        return true;
+      }
+      if (isOwnerEmail) {
+        try {
+          await setDoc(adminRef, {
+            uid: fbUser.uid,
+            email: (fbUser.email || OWNER_ADMIN_EMAIL).slice(0, 254),
+            createdAt: serverTimestamp(),
+          });
+        } catch {
+          // Owner email is still authorized directly by Firestore rules
+        }
+        setIsAdmin(true);
+        return true;
+      }
+    } catch {
+      if (isOwnerEmail) {
+        setIsAdmin(true);
+        return true;
+      }
+    }
+    setIsAdmin(false);
+    return false;
+  };
+
   // Auth Readiness Gate
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       if (fbUser) {
         try {
-          const prof = await ensureProfileDoc(fbUser);
+          const [prof, adminFlag] = await Promise.all([
+            ensureProfileDoc(fbUser),
+            checkAndSyncAdminStatus(fbUser),
+          ]);
           setUser(prof);
           try {
             const cachedPlan = window.localStorage.getItem(ACTIVE_PLAN_KEY_PREFIX + fbUser.uid);
@@ -415,6 +462,12 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // ignore
           }
           setRoute((prev) => {
+            if (prev === 'admin-login') {
+              return adminFlag ? 'admin' : 'admin-login';
+            }
+            if (prev === 'admin' && !adminFlag) {
+              return 'admin-login';
+            }
             if (prev === 'register' || prev === 'verify-otp' || prev === 'profile-setup') {
               return prev;
             }
@@ -428,6 +481,10 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         } catch (err) {
           console.error('Failed to initialize profile:', err);
+          const ownerFallback =
+            (fbUser.email || '').trim().toLowerCase() === OWNER_ADMIN_EMAIL &&
+            fbUser.emailVerified;
+          setIsAdmin(ownerFallback);
           setUser({
             id: fbUser.uid,
             email: fbUser.email || '',
@@ -448,13 +505,16 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         setUser(null);
+        setIsAdmin(false);
         setExplicitPlanId(null);
         setFavorites([]);
         setPaymentMethods([]);
         setTransactions([]);
         setSupportTickets([]);
         setRoute((prev) => {
-          if (['splash', 'onboarding', 'auth-choice', 'sign-in', 'register', 'verify-otp'].includes(prev)) {
+          if (
+            ['splash', 'onboarding', 'auth-choice', 'sign-in', 'register', 'verify-otp', 'admin-login'].includes(prev)
+          ) {
             return prev;
           }
           return 'splash';
@@ -929,6 +989,74 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : langRef.current === 'fr'
           ? 'Connecté avec Google.'
           : 'Signed in with Google.'
+      );
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        code: getAuthErrorCode(err),
+        error: getFriendlyAuthError(err, langRef.current),
+      };
+    }
+  };
+
+  const adminSignInEmail = async (email: string, password: string): Promise<AuthActionResult> => {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const allowed = await checkAndSyncAdminStatus(cred.user);
+      if (!allowed) {
+        return {
+          ok: false,
+          code: 'admin/unauthorized',
+          error:
+            langRef.current === 'ar'
+              ? 'هذا الحساب ليس لديه صلاحية المسؤول. استخدم بريد المسؤول المعتمد.'
+              : langRef.current === 'fr'
+              ? 'Ce compte n’a pas les droits administrateur. Utilisez votre e-mail admin autorisé.'
+              : 'This account does not have administrator privileges. Sign in with an authorized admin email.',
+        };
+      }
+      setRoute('admin');
+      showToast(
+        langRef.current === 'ar'
+          ? 'مرحباً بك في لوحة التحكم.'
+          : langRef.current === 'fr'
+          ? 'Bienvenue dans l’espace administrateur.'
+          : 'Welcome to the Admin Console.'
+      );
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        code: getAuthErrorCode(err),
+        error: getFriendlyAuthError(err, langRef.current),
+      };
+    }
+  };
+
+  const adminSignInGoogle = async (): Promise<AuthActionResult> => {
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const allowed = await checkAndSyncAdminStatus(cred.user);
+      if (!allowed) {
+        return {
+          ok: false,
+          code: 'admin/unauthorized',
+          error:
+            langRef.current === 'ar'
+              ? 'هذا الحساب ليس لديه صلاحية المسؤول.'
+              : langRef.current === 'fr'
+              ? 'Ce compte Google n’a pas les droits administrateur.'
+              : 'This Google account does not have administrator privileges.',
+        };
+      }
+      setRoute('admin');
+      showToast(
+        langRef.current === 'ar'
+          ? 'مرحباً بك في لوحة التحكم.'
+          : langRef.current === 'fr'
+          ? 'Bienvenue dans l’espace administrateur.'
+          : 'Welcome to the Admin Console.'
       );
       return { ok: true };
     } catch (err) {
@@ -1657,6 +1785,7 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         authReady,
         user,
+        isAdmin,
         hasSeenOnboarding,
         properties,
         agents: SEED_AGENTS,
@@ -1700,6 +1829,8 @@ export const RiseProvider: React.FC<{ children: React.ReactNode }> = ({ children
         resendVerificationEmail,
         refreshVerificationStatus,
         signInGoogle,
+        adminSignInEmail,
+        adminSignInGoogle,
         updateProfile,
         signOut,
         deleteAccount,

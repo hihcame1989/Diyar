@@ -14,12 +14,25 @@
         "locationLat": { "type": "number" },
         "locationLng": { "type": "number" },
         "preferredTypes": { "type": "array" },
+        "role": { "type": "string", "enum": ["buyer", "seller", "agent"] },
+        "suspended": { "type": "boolean" },
         "onboardingCompleted": { "type": "boolean" },
         "provider": { "type": "string", "enum": ["email", "google"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "fullName", "onboardingCompleted", "provider", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized administrator membership record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
     },
     "Favorite": {
       "title": "Favorite",
@@ -175,6 +188,10 @@
     }
   },
   "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized administrator UIDs for RBAC enforcement."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user account profiles containing PII."

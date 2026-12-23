@@ -27,6 +27,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     unreadMessages,
     startEditListing,
     isOnline,
+    isAdmin,
     toast,
   } = useRise();
   const { t, lang } = usePrefs();
@@ -158,6 +159,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </button>
               <button type="button" onClick={() => setRoute('support')} className="hover:text-[var(--accent-text)] cursor-pointer transition-colors">
                 {t.faqSupport}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoute(isAdmin ? 'admin' : 'admin-login')}
+                className="hover:text-[var(--accent-text)] cursor-pointer transition-colors"
+              >
+                Admin
               </button>
             </nav>
           </div>

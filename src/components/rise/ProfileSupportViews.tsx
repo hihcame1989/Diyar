@@ -10,6 +10,7 @@ import {
   Home,
   LogOut,
   Plus,
+  Shield,
   Sparkles,
   Trash2,
   Upload,
@@ -24,6 +25,7 @@ import { CountrySelect, LangSwitcher, ThemeToggleButton } from '../ui/PrefsContr
 export const ProfileView: React.FC = () => {
   const {
     user,
+    isAdmin,
     updateProfile,
     resendVerificationEmail,
     refreshVerificationStatus,
@@ -234,6 +236,16 @@ export const ProfileView: React.FC = () => {
             <HelpCircle className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
             <span>{t.faqSupport}</span>
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setRoute('admin')}
+              className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+            >
+              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Admin</span>
+            </button>
+          )}
         </div>
       </div>
 

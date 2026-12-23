@@ -17,6 +17,7 @@ import {
   MyListingsView,
 } from './components/rise/ListingsViews';
 import { ProfileView, SupportView } from './components/rise/ProfileSupportViews';
+import { AdminDashboardView, AdminLoginView } from './components/rise/AdminViews';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const AUTH_ROUTES = new Set([
@@ -38,6 +39,14 @@ const RiseRouter: React.FC = () => {
         <BrandLogo size="lg" />
       </div>
     );
+  }
+
+  if (route === 'admin-login') {
+    return <AdminLoginView />;
+  }
+
+  if (route === 'admin') {
+    return <AdminDashboardView />;
   }
 
   if (AUTH_ROUTES.has(route)) {
