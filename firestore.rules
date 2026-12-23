@@ -1,0 +1,399 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'onboardingCompleted', 'provider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'phone', 'bio',
+          'locationLabel', 'locationLat', 'locationLng',
+          'preferredTypes', 'onboardingCompleted', 'provider',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == expectedUid
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.email, 3, 254)
+        && isNonEmptyStr(data.fullName, 1, 120)
+        && isOptionalStr(data, 'phone', 40)
+        && isOptionalStr(data, 'bio', 500)
+        && isOptionalStr(data, 'locationLabel', 120)
+        && (!('locationLat' in data) || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90))
+        && (!('locationLng' in data) || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180))
+        && (!('preferredTypes' in data) || (data.preferredTypes is list && data.preferredTypes.size() <= 6 && (data.preferredTypes.size() == 0 || data.preferredTypes[0] is string)))
+        && data.onboardingCompleted is bool
+        && data.provider in ['email', 'google']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data, expectedPropId) {
+      return data.keys().hasAll(['propertyId', 'createdAt'])
+        && data.keys().hasOnly(['propertyId', 'createdAt'])
+        && data.propertyId == expectedPropId
+        && isValidId(data.propertyId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentMethod(data) {
+      return data.keys().hasAll(['brand', 'last4', 'expMonth', 'expYear', 'stripeTokenId', 'isDefault', 'createdAt'])
+        && data.keys().hasOnly(['brand', 'last4', 'expMonth', 'expYear', 'stripeTokenId', 'isDefault', 'createdAt'])
+        && data.brand in ['Visa', 'Mastercard', 'Amex']
+        && data.last4 is string && data.last4.size() == 4 && data.last4.matches('^[0-9]{4}$')
+        && data.expMonth is int && data.expMonth >= 1 && data.expMonth <= 12
+        && data.expYear is int && data.expYear >= 2026 && data.expYear <= 2045
+        && isNonEmptyStr(data.stripeTokenId, 4, 128)
+        && data.isDefault is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['category', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['category', 'title', 'body', 'isRead', 'createdAt'])
+        && data.category in ['promo', 'booking', 'message', 'review', 'system']
+        && isNonEmptyStr(data.title, 1, 140)
+        && isNonEmptyStr(data.body, 1, 500)
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll([
+          'ownerId', 'agentId', 'title', 'description', 'propertyType',
+          'listingCategory', 'price', 'pricePeriod', 'address', 'city',
+          'country', 'lat', 'lng', 'bedrooms', 'bathrooms', 'areaSqm',
+          'status', 'serviceFee', 'amenities', 'images', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'agentId', 'title', 'description', 'propertyType',
+          'listingCategory', 'price', 'pricePeriod', 'address', 'city',
+          'country', 'lat', 'lng', 'bedrooms', 'bathrooms', 'areaSqm',
+          'status', 'serviceFee', 'amenities', 'images', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isNonEmptyStr(data.agentId, 1, 64)
+        && isNonEmptyStr(data.title, 4, 80)
+        && isNonEmptyStr(data.description, 20, 2000)
+        && data.propertyType in ['apartment', 'house', 'villa', 'land']
+        && data.listingCategory in ['rent', 'sale']
+        && data.price is number && data.price > 0 && data.price <= 500000000
+        && data.pricePeriod in ['night', 'month', 'sale']
+        && isNonEmptyStr(data.address, 4, 180)
+        && isNonEmptyStr(data.city, 2, 80)
+        && isNonEmptyStr(data.country, 2, 80)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.bedrooms is int && data.bedrooms >= 0 && data.bedrooms <= 25
+        && data.bathrooms is int && data.bathrooms >= 0 && data.bathrooms <= 25
+        && data.areaSqm is int && data.areaSqm >= 15 && data.areaSqm <= 500000
+        && data.status in ['active', 'sold', 'draft']
+        && data.serviceFee is number && data.serviceFee >= 0 && data.serviceFee <= 100000
+        && data.amenities is list && data.amenities.size() <= 12 && (data.amenities.size() == 0 || data.amenities[0] is string)
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 8 && data.images[0] is string && data.images[0].size() <= 1024
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['propertyId', 'userId', 'userName', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['propertyId', 'userId', 'userName', 'rating', 'comment', 'createdAt'])
+        && isValidId(data.propertyId)
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.userName, 1, 120)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isNonEmptyStr(data.comment, 10, 600)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'userId', 'reference', 'propertyId', 'propertyTitle', 'ownerName',
+          'paymentLabel', 'periodLabel', 'subtotal', 'discount', 'serviceFee',
+          'total', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'reference', 'propertyId', 'propertyTitle', 'ownerName',
+          'paymentLabel', 'periodLabel', 'promoCode', 'subtotal', 'discount',
+          'serviceFee', 'total', 'status', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.reference, 4, 40)
+        && isNonEmptyStr(data.propertyId, 1, 128)
+        && isNonEmptyStr(data.propertyTitle, 1, 140)
+        && isNonEmptyStr(data.ownerName, 1, 120)
+        && isNonEmptyStr(data.paymentLabel, 1, 80)
+        && isNonEmptyStr(data.periodLabel, 1, 80)
+        && isOptionalStr(data, 'promoCode', 32)
+        && data.subtotal is number && data.subtotal >= 0
+        && data.discount is number && data.discount >= 0
+        && data.serviceFee is number && data.serviceFee >= 0
+        && data.total is number && data.total >= 0
+        && data.status in ['completed', 'pending']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['userId', 'agentId', 'lastMessageAt', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'agentId', 'propertyId', 'lastMessageAt', 'createdAt'])
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.agentId, 1, 64)
+        && isOptionalStr(data, 'propertyId', 128)
+        && data.lastMessageAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderRole', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['senderId', 'senderRole', 'body', 'isRead', 'createdAt'])
+        && isNonEmptyStr(data.senderId, 1, 128)
+        && data.senderRole == 'user'
+        && isNonEmptyStr(data.body, 1, 1500)
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userId', 'subject', 'email', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'subject', 'email', 'message', 'status', 'createdAt'])
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.subject, 4, 140)
+        && isNonEmptyStr(data.email, 3, 254)
+        && isNonEmptyStr(data.message, 15, 2000)
+        && data.status in ['open', 'resolved']
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — PII Isolated Strictly to Owner
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'phone', 'bio', 'locationLabel', 'locationLat',
+          'locationLng', 'preferredTypes', 'onboardingCompleted', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /favorites/{propertyId} {
+        allow get: if isValidId(userId) && isValidId(propertyId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidId(propertyId)
+          && isValidFavorite(incoming(), propertyId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(propertyId) && isOwner(userId);
+      }
+
+      match /paymentMethods/{methodId} {
+        allow get: if isValidId(userId) && isValidId(methodId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidId(methodId)
+          && isValidPaymentMethod(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId) && isValidId(methodId)
+          && isValidPaymentMethod(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().stripeTokenId == existing().stripeTokenId
+          && incoming().last4 == existing().last4
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isDefault']);
+        allow delete: if isValidId(userId) && isValidId(methodId) && isOwner(userId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidId(notificationId)
+          && isValidNotification(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId) && isValidId(notificationId)
+          && isValidNotification(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().title == existing().title
+          && incoming().body == existing().body
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /listings/{listingId} — Public Active Reads, Owner-Only Writes
+    // -------------------------------------------------------------------------
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().status == 'active' || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if existing().status == 'active' || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'propertyType', 'listingCategory',
+          'price', 'pricePeriod', 'address', 'city', 'country',
+          'lat', 'lng', 'bedrooms', 'bathrooms', 'areaSqm',
+          'status', 'serviceFee', 'amenities', 'images', 'updatedAt'
+        ]);
+      allow delete: if isValidId(listingId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /reviews/{reviewId} — Public Read, Deterministic ID = {propertyId}_{uid}
+    // -------------------------------------------------------------------------
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().userId == request.auth.uid
+        && reviewId == (incoming().propertyId + '_' + request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().propertyId == existing().propertyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment']);
+      allow delete: if isValidId(reviewId) && isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /transactions/{transactionId} — User-Scoped, Terminal State Locked
+    // -------------------------------------------------------------------------
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /conversations/{conversationId} & /messages/{messageId} (Master Gate)
+    // -------------------------------------------------------------------------
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().lastMessageAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastMessageAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt']);
+      allow delete: if isValidId(conversationId) && isSignedIn() && existing().userId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(conversationId) && isValidId(messageId)
+          && isSignedIn()
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+        allow list: if isSignedIn()
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(conversationId) && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().createdAt == request.time
+          && incoming().senderId == request.auth.uid
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(conversationId) && isValidId(messageId)
+          && isSignedIn()
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /supportTickets/{ticketId} — Owner Scoped
+    // -------------------------------------------------------------------------
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

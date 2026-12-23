@@ -1,0 +1,6 @@
+{
+  "name": "Casa Solena",
+  "description": "Sunlit coastal boutique villa hotel on a private Mallorcan cove featuring a day-to-night story chapter, suites showcase, interactive estate map, stay booking flow, and printable PDF itinerary builder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

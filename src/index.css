@@ -1,0 +1,199 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-arabic: "IBM Plex Sans Arabic", "Plus Jakarta Sans", sans-serif;
+}
+
+:root {
+  --bg-canvas: #F6F7F9;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EDF0F4;
+  --bg-elevated: #FFFFFF;
+  --border-subtle: #E2E7EE;
+  --border-strong: #CBD3DF;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --accent: #0F6A52;
+  --accent-hover: #0B5340;
+  --accent-soft: #E6F4EF;
+  --accent-text: #0B5340;
+  --amber: #B45309;
+  --amber-fill: #D97706;
+  --danger: #B91C1C;
+  --danger-soft: #FEE2E2;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+.dark {
+  --bg-canvas: #0B1015;
+  --bg-surface: #121922;
+  --bg-subtle: #1A232F;
+  --bg-elevated: #17202B;
+  --border-subtle: #243040;
+  --border-strong: #334357;
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --accent: #10B981;
+  --accent-hover: #059669;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-text: #34D399;
+  --amber: #F59E0B;
+  --amber-fill: #F59E0B;
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 20px rgba(0, 0, 0, 0.22);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  html[dir="rtl"] {
+    font-family: var(--font-arabic);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+
+  button, a, input, select, textarea {
+    outline-color: var(--accent);
+  }
+}
+
+.font-display {
+  font-family: var(--font-sans);
+  letter-spacing: -0.022em;
+}
+
+html[dir="rtl"] .font-display {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+}
+
+/* Keep smooth compatibility for any leftover editorial class */
+.font-editorial {
+  font-family: var(--font-sans);
+  letter-spacing: -0.02em;
+}
+
+html[dir="rtl"] .font-editorial {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Modern rounded Leaflet price marker */
+.rise-price-pin {
+  background: transparent;
+  border: none;
+}
+
+.rise-price-pin-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1.5px solid var(--border-strong);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+  transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+html[dir="rtl"] .rise-price-pin-inner {
+  font-family: var(--font-arabic);
+}
+
+.rise-price-pin-inner:hover,
+.rise-price-pin-inner.is-selected {
+  background-color: var(--accent);
+  border-color: #FFFFFF;
+  color: #FFFFFF;
+  transform: scale(1.08);
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: var(--bg-subtle);
+  border-radius: 1rem;
+}
+
+.dark .leaflet-tile-pane {
+  filter: invert(0.92) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.75);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetUp 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes skeletonPulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.skeleton-shimmer {
+  background-color: var(--bg-subtle);
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .skeleton-shimmer {
+    animation: none !important;
+  }
+}
